@@ -6,7 +6,7 @@ input. The embedded nrev Knowledge Database (NKDB) works offline.
 
 ## Bundled product coverage
 
-Revision `2026.11.29.1` ships with 76 product identities and 84 signatures.
+Revision `2026.11.29.2` ships with 76 product identities and 84 signatures.
 Each signature has a labeled example checked during the build. The
 [catalog](../knowledge/products.json) lists the exact fields, patterns, roles,
 version schemes, CPE aliases and sources. The following are examples of the
@@ -69,6 +69,8 @@ service can disclose its environment even when the kernel family is unknown.
 | --- | --- |
 | `operating_system.stack_matches` | Each candidate identifies its port, NKDB profile and source. Matching uses SYN/ACK flags, ordered TCP options, TTL, window, MSS, window scaling and SACK evidence. |
 | `operating_system.status` | `stack_inference` indicates a responding stack family. `corroborated_family` also has a consistent service declaration. `service_hint_only` has no stack match. Incompatible families produce `conflicting`. Insufficient evidence produces `unknown`. |
+| `operating_system.distributions` | Names of Linux distributions in consistent service declarations. |
+| `operating_system.release_hints` | Each hint includes its platform, candidate releases, basis, service port and evidence reference. Catalog-derived candidates include their vendor sources. Conflicting OS families suppress host-level release hints. |
 | `endpoints[].service_platforms` | A structured HTTP or SSH declaration describes a service environment. An explicit release belongs to that declaration. Proxies, containers and port forwarding can put a different stack in front of the service. |
 | `endpoints[].services` | The basis identifies a validated protocol reply, a product-specific greeting, or a probe's service hint. A hint alone can come from the probe selection. |
 
@@ -87,6 +89,39 @@ Batch scans retry next-hop resolution within the original time budget. On
 macOS a complete IPv4 neighbor entry for the same interface can supply the
 link address if ARP times out. A host with an unresolved next hop is marked
 unreachable in the raw SYN batch report. Use `--all-states` to see the diagnostic.
+
+### Interpreting release evidence
+
+An explicit release in a structured HTTP server declaration has the basis
+`service_declaration`. An OpenSSH greeting can identify a distribution's
+package series or match a reviewed BSD base-system release (`vendor_package`).
+For Ubuntu and Debian the matcher checks the upstream version and vendor package
+series and accepts numeric security upload revisions. Custom suffixes require a
+separate catalog entry. FreeBSD and NetBSD can ship an identical SSH identifier
+in several branches. OpenBSD can ship the same upstream OpenSSH version as
+macOS. A catalog match requires an agreeing family on the same endpoint, from
+the TCP stack or a service declaration. Each list contains the reviewed matches.
+An administrator can replace a package independently of the OS.
+
+On a directly connected network, automatic `--os` probes can send one unicast
+DNS-SD query to UDP port 5353 after observing SSH. The time budget is the smaller
+of 350 ms and the configured probe timeout. The response must associate the SSH
+instance and port with the target address and the device-info TXT record with
+the same instance. Bonjour's `osxvers` gives an Apple build major. NKDB maps
+reviewed build series to macOS major releases (`advertised_build_series`).
+Explicit probe lists and disabled built-in probes skip this query.
+[Apple mDNSResponder](https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-878.260.1/mDNSMacOSX/mDNSMacOSX.c)
+and [Apple software releases](https://developer.apple.com/news/releases/) document the evidence.
+
+When SMB 3.1.1 selects AES-256-GCM on an endpoint with a Windows family match,
+`protocol_capability` lists the compatible Windows client and server generations.
+The same cipher on Samba does not imply Windows. These observations cannot
+distinguish a Windows edition or patch level. [Microsoft SMB feature descriptions](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-feature-descriptions)
+
+Offline inventory applies the same rules to saved observations. Older scans can
+supply SSH package evidence directly. Bonjour build and SMB cipher hints require
+a report containing those fields. Each hint describes its source independently,
+including when two services report different releases within the same family.
 
 ## Reading the result
 
@@ -230,7 +265,7 @@ base. Pair that instance with the same knowledge base for replay.
 Existing schema-v1 saved scans, data packs and commands continue to work.
 Callers constructing `ScanArgs` or `ScanTask` struct literals must supply
 `inventory: false` and `native_os: false` for the previous behavior. Direct `ScanConfig` constructors
-set `explicit_web_ports` for numeric port lists and `passive_greetings` for passive inventory collection.
+set `native_os` for automatic OS metadata collection, `explicit_web_ports` for numeric port lists and `passive_greetings` for passive inventory collection.
 Exhaustive matches on the CLI
 command enum need an `Inventory` arm. The new inventory document has its own
 schema and knowledge revision. Old MySQL reports may lack the new handshake

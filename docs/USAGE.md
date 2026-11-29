@@ -85,7 +85,7 @@ link-local targets.
 
 Native service probes run by default. Use `-S` or `--service` (alias
 `--inventory`) for the product and version inventory. Use `-O` or `--os`
-(aliases `--native-os` and `--os-detect`) to include native TCP stack evidence.
+(aliases `--native-os` and `--os-detect`) to collect native TCP stack evidence and display OS release candidates. Automatic OS collection can also query a local SSH host for Bonjour metadata on UDP 5353. See [release evidence](TECHNOLOGY.md#interpreting-release-evidence) for how to read the result.
 `-O` already includes the service inventory. Use `port --bundled-advisories`
 to display advisory candidates from the scan in the same command.
 
