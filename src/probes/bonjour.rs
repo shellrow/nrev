@@ -78,8 +78,10 @@ fn ssh_build_major(raw: &[u8], id: u16, address: IpAddr) -> Option<(u16, u8)> {
     if !(12..=4096).contains(&raw.len())
         || raw[4..6] != [0, 1]
         || raw[6..12]
-            .chunks_exact(2)
-            .map(|v| usize::from(u16::from_be_bytes([v[0], v[1]])))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&count| usize::from(u16::from_be_bytes(count)))
             .sum::<usize>()
             > 64
     {

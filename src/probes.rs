@@ -1367,8 +1367,9 @@ fn smb_negotiate_request() -> Vec<u8> {
     smb[76..92].copy_from_slice(&rand::random::<[u8; 16]>());
     smb[92..96].copy_from_slice(&(context_offset as u32).to_le_bytes());
     smb[96] = 2;
-    for (chunk, dialect) in smb[100..].chunks_exact_mut(2).zip(dialects) {
-        chunk.copy_from_slice(&dialect.to_le_bytes());
+    let (slots, _) = smb[100..context_offset].as_chunks_mut::<2>();
+    for (slot, dialect) in slots.iter_mut().zip(dialects) {
+        *slot = dialect.to_le_bytes();
     }
     let ctx = &mut smb[context_offset..];
     ctx[0] = 1; // Preauthentication integrity capabilities.
