@@ -94,7 +94,7 @@ identified as HTTP or HTTPS without choosing a probe. Add `-O` or
 users can request a separately installed Nmap with `--nmap` or `--nmap-os`.
 
 ```sh
-nrev port 127.0.0.1 --ports 22,80,443 -O
+nrev port 192.0.2.10 --ports 22,80,443 -O
 ```
 
 Only scan systems you own or have permission to test.
