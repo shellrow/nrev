@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod darwin;
+
 use std::{
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     time::Duration,
@@ -263,10 +266,18 @@ pub(crate) async fn destination_macs(
         .collect();
     let mut pending = futures::stream::iter(next_hops)
         .map(|address| async move {
-            (
-                address,
-                destination_mac(interface, address, timeout_window).await,
-            )
+            // Recover from a lost solicitation or reply within the caller's budget.
+            let started = tokio::time::Instant::now();
+            let mut result = destination_mac(interface, address, timeout_window / 2).await;
+            let remaining = timeout_window.saturating_sub(started.elapsed());
+            if result
+                .as_ref()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
+                && !remaining.is_zero()
+            {
+                result = destination_mac(interface, address, remaining).await;
+            }
+            (address, result)
         })
         .buffer_unordered(16);
     let mut resolved = std::collections::HashMap::new();
@@ -277,6 +288,15 @@ pub(crate) async fn destination_macs(
             }
             Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {}
             Err(error) => return Err(error),
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if addresses.iter().any(|address| {
+        let hop = resolve_next_hop(interface, *address);
+        hop.is_ipv4() && !resolved.contains_key(&hop)
+    }) {
+        for (ip, mac) in darwin::arp_cache(interface.index) {
+            resolved.entry(IpAddr::V4(ip)).or_insert(mac);
         }
     }
     Ok(addresses
