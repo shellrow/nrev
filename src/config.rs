@@ -93,6 +93,8 @@ pub struct ScanTask {
 
 #[derive(Clone, Debug)]
 pub struct ScanConfig {
+    /// Collect supplementary OS release evidence during native OS scans.
+    pub native_os: bool,
     /// Read a short server-first greeting on otherwise unused open TCP connections.
     pub passive_greetings: bool,
     /// Enable automatic web negotiation for individually listed ports on named hosts.
@@ -300,6 +302,7 @@ impl ScanConfig {
         };
 
         let config = Self {
+            native_os: args.native_os,
             passive_greetings: args.inventory || args.native_os,
             explicit_web_ports: ports_expr
                 .split(',')

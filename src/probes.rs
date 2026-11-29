@@ -1,3 +1,4 @@
+pub(crate) mod bonjour;
 mod rpc;
 pub(crate) mod web;
 
@@ -1352,7 +1353,8 @@ async fn read_negotiation_frame(
 fn smb_negotiate_request() -> Vec<u8> {
     let dialects = [0x0202u16, 0x0210, 0x0300, 0x0302, 0x0311];
     let context_offset = (64 + 36 + 2 * dialects.len()).next_multiple_of(8);
-    let mut frame = vec![0; 4 + context_offset + 8 + 6 + 32];
+    let encryption_offset = (context_offset + 8 + 6 + 32).next_multiple_of(8);
+    let mut frame = vec![0; 4 + encryption_offset + 16];
     let length = (frame.len() - 4) as u32;
     frame[..4].copy_from_slice(&length.to_be_bytes());
     let smb = &mut frame[4..];
@@ -1364,7 +1366,7 @@ fn smb_negotiate_request() -> Vec<u8> {
     smb[68] = 1; // Signing enabled.
     smb[76..92].copy_from_slice(&rand::random::<[u8; 16]>());
     smb[92..96].copy_from_slice(&(context_offset as u32).to_le_bytes());
-    smb[96] = 1;
+    smb[96] = 2;
     for (chunk, dialect) in smb[100..].chunks_exact_mut(2).zip(dialects) {
         chunk.copy_from_slice(&dialect.to_le_bytes());
     }
@@ -1374,7 +1376,9 @@ fn smb_negotiate_request() -> Vec<u8> {
     ctx[8] = 1;
     ctx[10] = 32;
     ctx[12] = 1; // SHA-512.
-    ctx[14..].copy_from_slice(&rand::random::<[u8; 32]>());
+    ctx[14..46].copy_from_slice(&rand::random::<[u8; 32]>());
+    // Encryption capabilities: AES-256-GCM, AES-128-GCM and AES-128-CCM.
+    smb[encryption_offset..].copy_from_slice(&[2, 0, 8, 0, 0, 0, 0, 0, 3, 0, 4, 0, 2, 0, 1, 0]);
     frame
 }
 
@@ -1384,7 +1388,13 @@ fn smb_observation(raw: Vec<u8>) -> ProbeObservation {
         key: "response_bytes".into(),
         value: format!("{} bytes", raw.len()),
     }];
-    let text = if let Some((dialect, signing)) = negotiated {
+    let text = if let Some((dialect, signing, cipher)) = negotiated {
+        if let Some(cipher) = cipher {
+            evidence.push(Evidence {
+                key: "smb_cipher".into(),
+                value: cipher.into(),
+            });
+        }
         evidence.extend([
             Evidence {
                 key: "smb_dialect".into(),
@@ -2182,7 +2192,7 @@ fn normalize_html_capture(value: &str) -> Option<String> {
     (!normalized.is_empty()).then_some(normalized)
 }
 
-fn smb_negotiation(raw: &[u8]) -> Option<(&'static str, &'static str)> {
+fn smb_negotiation(raw: &[u8]) -> Option<(&'static str, &'static str, Option<&'static str>)> {
     let length = u32::from_be_bytes(raw.get(..4)?.try_into().ok()?) as usize;
     let smb = &raw[4..];
     if length != smb.len()
@@ -2204,44 +2214,54 @@ fn smb_negotiation(raw: &[u8]) -> Option<(&'static str, &'static str)> {
         || dialect == "unknown"
         || (security_length != 0
             && (security_offset < 128 || security_offset + security_length > smb.len()))
-        || (dialect == "3.1.1"
-            && !smb_preauth_selected(smb, 128.max(security_offset + security_length)))
     {
         return None;
     }
-    Some((dialect, smb_security_mode_label(mode)))
+    let cipher = if dialect == "3.1.1" {
+        smb_selected_contexts(smb, 128.max(security_offset + security_length))?
+    } else {
+        None
+    };
+    Some((dialect, smb_security_mode_label(mode), cipher))
 }
 
-// The 3.1.1 request offers only SHA-512. The reply must select it exactly once.
-fn smb_preauth_selected(smb: &[u8], minimum_offset: usize) -> bool {
+fn smb_selected_contexts(smb: &[u8], minimum_offset: usize) -> Option<Option<&'static str>> {
     let count = u16::from_le_bytes([smb[70], smb[71]]);
     let mut offset = u32::from_le_bytes(smb[124..128].try_into().unwrap()) as usize;
     if offset < minimum_offset || !offset.is_multiple_of(8) {
-        return false;
+        return None;
     }
     let mut selected = false;
+    let mut cipher = None;
     for _ in 0..count {
-        let Some(context) = smb.get(offset..).filter(|bytes| bytes.len() >= 8) else {
-            return false;
-        };
+        let context = smb.get(offset..).filter(|bytes| bytes.len() >= 8)?;
         let kind = u16::from_le_bytes([context[0], context[1]]);
         let length = usize::from(u16::from_le_bytes([context[2], context[3]]));
-        let Some(data) = context.get(8..8 + length) else {
-            return false;
-        };
+        let data = context.get(8..8 + length)?;
         if kind == 1 {
             if selected || data.len() < 6 || data[..2] != [1, 0] || data[4..6] != [1, 0] {
-                return false;
+                return None;
             }
             let salt_length = usize::from(u16::from_le_bytes([data[2], data[3]]));
             if 6 + salt_length != data.len() {
-                return false;
+                return None;
             }
             selected = true;
+        } else if kind == 2 {
+            if cipher.is_some() {
+                return None;
+            }
+            cipher = Some(match data {
+                [1, 0, 4, 0] => "AES-256-GCM",
+                [1, 0, 2, 0] => "AES-128-GCM",
+                [1, 0, 1, 0] => "AES-128-CCM",
+                [1, 0, 0, 0] => "none",
+                _ => return None,
+            });
         }
         offset += (8 + length).next_multiple_of(8);
     }
-    selected
+    selected.then_some(cipher)
 }
 
 fn smb_dialect_name(dialect: u16) -> &'static str {
@@ -2454,6 +2474,11 @@ mod tests {
         let context = u32::from_le_bytes(smb[92..96].try_into().unwrap()) as usize;
         assert_eq!(context % 8, 0);
         assert_eq!(&smb[context..context + 4], &[1, 0, 38, 0]);
+        assert_eq!(smb[96], 2);
+        assert_eq!(
+            &smb[context + 48..],
+            &[2, 0, 8, 0, 0, 0, 0, 0, 3, 0, 4, 0, 2, 0, 1, 0]
+        );
         let mut frame = vec![0; 132];
         frame[3] = 128;
         let smb = &mut frame[4..];
@@ -2465,7 +2490,10 @@ mod tests {
         smb[68..70].copy_from_slice(&0x0302u16.to_le_bytes());
         // These GUID bytes were previously mistaken for the signing mode and dialect.
         smb[72..74].copy_from_slice(&0x0202u16.to_le_bytes());
-        assert_eq!(smb_negotiation(&frame), Some(("3.0.2", "enabled+required")));
+        assert_eq!(
+            smb_negotiation(&frame),
+            Some(("3.0.2", "enabled+required", None))
+        );
         for (offset, value) in [
             (3, 127),
             (4 + 8, 1),
@@ -2486,12 +2514,31 @@ mod tests {
         frame[4 + 124] = 128;
         frame.extend_from_slice(&[1, 0, 6, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
         frame[3] = 142;
-        assert_eq!(smb_negotiation(&frame), Some(("3.1.1", "enabled+required")));
+        assert_eq!(
+            smb_negotiation(&frame),
+            Some(("3.1.1", "enabled+required", None))
+        );
         for (offset, value) in [(70, 2), (124, 127), (130, 7), (138, 1), (140, 2)] {
             let mut invalid = frame.clone();
             invalid[4 + offset] = value;
             assert!(smb_negotiation(&invalid).is_none());
         }
+        frame.extend_from_slice(&[0, 0, 2, 0, 4, 0, 0, 0, 0, 0, 1, 0, 4, 0]);
+        frame[3] = 156;
+        frame[4 + 70] = 2;
+        assert_eq!(
+            smb_negotiation(&frame),
+            Some(("3.1.1", "enabled+required", Some("AES-256-GCM")))
+        );
+        for (offset, value) in [(146, 5), (152, 2), (154, 3)] {
+            let mut invalid = frame.clone();
+            invalid[4 + offset] = value;
+            assert!(smb_negotiation(&invalid).is_none());
+        }
+        frame.extend_from_slice(&[0, 0, 0, 0, 2, 0, 4, 0, 0, 0, 0, 0, 1, 0, 2, 0]);
+        frame[3] = 172;
+        frame[4 + 70] = 3;
+        assert!(smb_negotiation(&frame).is_none());
     }
 
     #[test]

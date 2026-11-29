@@ -1450,7 +1450,7 @@ fn capture_parse_option(interface: &Interface) -> nex::packet::frame::ParseOptio
     parse_option
 }
 
-fn resolve_interface(interface_name: Option<&str>) -> std::io::Result<Interface> {
+pub(crate) fn resolve_interface(interface_name: Option<&str>) -> std::io::Result<Interface> {
     if let Some(name) = interface_name {
         return get_interface_by_name(name.to_string()).ok_or_else(|| {
             std::io::Error::new(

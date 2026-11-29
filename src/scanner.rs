@@ -623,6 +623,11 @@ async fn run_followup_phase<C: Connector>(
         }
     }
 
+    if config.native_os && config.builtin_probes && config.enabled_probes.is_empty() {
+        let _permit = semaphore.acquire().await.expect("semaphore");
+        crate::probes::bonjour::collect(&mut endpoints, target.address, config, &connector).await;
+    }
+
     let (target_fingerprint, stack_matches) =
         collect_target_fingerprint(&endpoints, registry, config.transport);
     let target_fingerprint_matches =
@@ -1412,6 +1417,7 @@ mod tests {
         });
 
         let config = ScanConfig {
+            native_os: false,
             passive_greetings: false,
             explicit_web_ports: false,
             identification: Default::default(),
@@ -1492,6 +1498,7 @@ mod tests {
     #[tokio::test]
     async fn connect_scan_runs_ports_concurrently() {
         let config = ScanConfig {
+            native_os: false,
             passive_greetings: false,
             explicit_web_ports: false,
             identification: Default::default(),
@@ -1577,6 +1584,7 @@ mod tests {
         };
         let peak = connector.peak.clone();
         let config = ScanConfig {
+            native_os: false,
             passive_greetings: false,
             explicit_web_ports: false,
             identification: Default::default(),
@@ -1625,6 +1633,7 @@ mod tests {
         };
         let peak = connector.peak.clone();
         let config = ScanConfig {
+            native_os: false,
             passive_greetings: false,
             explicit_web_ports: false,
             identification: Default::default(),
