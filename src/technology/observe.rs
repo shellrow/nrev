@@ -361,6 +361,11 @@ pub(super) fn signals(obs: &ProbeObservation, transport: Transport) -> Signals<'
                 }
             }
         }
+        "rpc-epm" if tcp && unique(obs, "response_validated") == Some("true") => {
+            if let Some(interface @ "epmapper/3.0") = unique(obs, "rpc_interface") {
+                s.facts.push(("rpc.interface", "rpc_interface", interface));
+            }
+        }
         "smb" if tcp => {
             if let (
                 Some(dialect @ ("2.0.2" | "2.1" | "3.0" | "3.0.2" | "3.1.1")),

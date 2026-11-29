@@ -278,6 +278,7 @@ impl KnowledgeBase {
                     }),
                     "tls.version" | "tls.cipher_suite" | "tls.alpn" => Some("tls"),
                     "ssh.protocol" => Some("ssh"),
+                    "rpc.interface" => Some("dcerpc"),
                     "smb.dialect" => Some("smb"),
                     "rdp.security_protocol" => Some("rdp"),
                     "imap.greeting" => Some("imap"),

@@ -1,3 +1,4 @@
+mod rpc;
 pub(crate) mod web;
 
 use std::{collections::BTreeSet, sync::OnceLock, time::Duration};
@@ -175,6 +176,7 @@ fn builtin_probes() -> Vec<Box<dyn Probe>> {
         Box::new(PostgresProbe),
         Box::new(MySqlProbe),
         Box::new(MqttProbe),
+        Box::new(rpc::RpcProbe),
         Box::new(SmbProbe),
         Box::new(RdpProbe),
         Box::new(SqlServerProbe),
@@ -294,7 +296,9 @@ impl Probe for HttpProbe {
         Transport::Tcp
     }
     fn default_ports(&self) -> &'static [u16] {
-        &[80, 81, 3000, 5000, 8000, 8008, 8080, 8081, 8088, 8090, 8888]
+        &[
+            80, 81, 3000, 5000, 5357, 8000, 8008, 8080, 8081, 8088, 8090, 8888,
+        ]
     }
     async fn execute(
         &self,
