@@ -1,5 +1,9 @@
 # nrev
 
+[![crates.io version](https://img.shields.io/crates/v/nrev.svg)](https://crates.io/crates/nrev)
+[![GitHub release](https://img.shields.io/github/v/release/shellrow/nrev.svg?label=GitHub%20release)](https://github.com/shellrow/nrev/releases/latest)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
 A cross-platform tool for port scanning, host discovery, and service probing.
 
 Features:
