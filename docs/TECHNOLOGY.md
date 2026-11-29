@@ -6,7 +6,7 @@ input. The embedded nrev Knowledge Database (NKDB) works offline.
 
 ## Bundled product coverage
 
-Revision `2026.11.23.3` ships with 74 product identities and 80 signatures.
+Revision `2026.11.29.1` ships with 76 product identities and 84 signatures.
 Each signature has a labeled example checked during the build. The
 [catalog](../knowledge/products.json) lists the exact fields, patterns, roles,
 version schemes, CPE aliases and sources. The following are examples of the
@@ -14,7 +14,7 @@ evidence available to an ordinary installation.
 
 | Area | Examples | What the inventory can establish |
 | --- | --- | --- |
-| Web servers and runtimes | nginx, IIS, Apache HTTP Server, Jetty, Kestrel, Gunicorn, Uvicorn, Werkzeug, aiohttp, WEBrick | Server declarations distinguish an HTTP implementation from a runtime or crypto library in the same response. |
+| Web servers and runtimes | nginx, IIS, Apache HTTP Server, Jetty, Kestrel, Gunicorn, Uvicorn, Werkzeug, aiohttp, WEBrick, Ruby, Microsoft HTTP.sys | Server declarations distinguish an HTTP implementation from a runtime or crypto library in the same response. |
 | Proxies, managed services and embedded HTTP | Envoy, Kong, Squid, Varnish, Apache Traffic Server, Cloudflare, CloudFront, AWS ALB, Amazon S3, MinIO, GoAhead, MiniUPnPd | An edge or storage declaration describes the responding layer. The fixed ALB token supplies no software release. |
 | Web frameworks and generators | Express, Next.js, ASP.NET, Drupal, WordPress, Jekyll, Hugo, MediaWiki, Ghost | Framework declarations and validated generator metadata have separate roles. A generator describes how content was produced. |
 | Platform APIs and tools | Kubernetes API server, Consul, Nomad, Jenkins, GitHub Enterprise Server | Kubernetes requires both flow-control UID fields. Consul and Nomad each require their own index and leader fields. Jenkins and GitHub Enterprise Server can declare a version directly. |
@@ -72,10 +72,21 @@ service can disclose its environment even when the kernel family is unknown.
 | `endpoints[].service_platforms` | A structured HTTP or SSH declaration describes a service environment. An explicit release belongs to that declaration. Proxies, containers and port forwarding can put a different stack in front of the service. |
 | `endpoints[].services` | The basis identifies a validated protocol reply, a product-specific greeting, or a probe's service hint. A hint alone can come from the probe selection. |
 
-The built-in profiles cover selected Linux, Darwin and Windows TCP option layouts.
+The eight built-in profiles cover selected Linux, Darwin (including macOS),
+Windows, FreeBSD, NetBSD and OpenBSD stacks. Some Windows, FreeBSD and NetBSD
+systems return the same ordered options. Their TTL class, receive window and
+window scale distinguish the observed layouts. If only the receive window
+differs, a profile with a specified scale can still contribute when the remaining
+features select one family and a service on that port independently declares it.
+These results include `window_variant: true`. An exact profile takes precedence.
+FreeBSD and NetBSD OpenSSH packaging dates are retained in the scan banner.
 TCP profiles do not determine kernel version, edition, build or patch level.
 Filtered replies, disabled TCP options, middleboxes and other implementations
 sharing a layout affect the result. Repeated matches retain their source ports.
+Batch scans retry next-hop resolution within the original time budget. On
+macOS a complete IPv4 neighbor entry for the same interface can supply the
+link address if ARP times out. A host with an unresolved next hop is marked
+unreachable in the raw SYN batch report. Use `--all-states` to see the diagnostic.
 
 ## Reading the result
 
@@ -115,6 +126,7 @@ OS patch level require separate evidence. The underlying scan retains the captur
 | DNS over UDP or TCP, NTP over UDP | Recorded protocol fields gated on response validation. DNS product matching also checks the echoed question, record owner, type, class and TXT framing, and excludes truncated replies. Older reports without decoded TXT evidence retain their recorded facts. |
 | TDS prelogin | Recorded peer version, encryption mode and configuration review. |
 | PostgreSQL, Redis-compatible services, Memcached | SSLRequest acceptance or refusal, RESP PONG, or a structured Memcached version response. |
+| DCE/RPC | An accepted Endpoint Mapper v3 bind on TCP 135 verifies the interface and NDR transfer syntax. The probe ends after negotiation. [Presentation context negotiation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rpce/ca4d3552-4647-4f40-830b-fd2090adec8f) |
 | SMB, RDP | Negotiated SMB dialect and signing mode, or selected RDP negotiation protocol. These describe the service on this connection. |
 | Optional recorded Nmap service analysis | Reviewed CPE aliases joined to matching native endpoints. OS and hardware CPEs do not identify application products. |
 
@@ -160,10 +172,14 @@ technology's `advisory_status`, including `no_product_records` and
 `outside_supplied_ranges`.
 
 Choose one advisory source for replay. `--bundled-advisories` loads the
-[offline advisory pack](../knowledge/advisories.json). As of November 23,
-2026 it contains 36 product records. Six cover older nginx and Apache HTTP
-Server issues. The other 30 cover 29 CVEs published in 2026 across 25 products.
+[offline advisory pack](../knowledge/advisories.json). As of November 29,
+2026 it contains 39 product records. Six cover older nginx and Apache HTTP
+Server issues. The other 33 cover 31 CVEs published in 2026 across 26 products.
 PowerDNS Authoritative Server and Recursor have separate fixes for the same CVE.
+GitLab and CRuby have separate release ranges for CVE-2026-110264. A WEBrick
+Server header that explicitly declares the Ruby version supplies runtime evidence.
+The WEBrick version alone identifies the web server. For PHP and Ruby, review
+the deployed package and the advisory's configuration conditions.
 The publication year can differ from the identifier year, as it does for
 the OpenSSL CMS advisory CVE-2025-15467.
 

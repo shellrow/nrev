@@ -250,6 +250,42 @@
       "condition": "Verify that the Gitea server handling repository patch operations includes the Git hook handling fix."
     },
     {
+      "id": "CVE-2026-110264",
+      "product": "gitlab:gitlab",
+      "source": "https://docs.gitlab.com/releases/patches/patch-release-gitlab-19-5-1-released/",
+      "ranges": [
+        {
+          "introduced": "7.0.0",
+          "fixed": "18.11.13"
+        },
+        {
+          "introduced": "19.0.0",
+          "fixed": "19.0.10"
+        },
+        {
+          "introduced": "19.1.0",
+          "fixed": "19.1.9"
+        },
+        {
+          "introduced": "19.2.0",
+          "fixed": "19.2.9"
+        },
+        {
+          "introduced": "19.3.0",
+          "fixed": "19.3.6"
+        },
+        {
+          "introduced": "19.4.0",
+          "fixed": "19.4.3"
+        },
+        {
+          "introduced": "19.5.0",
+          "fixed": "19.5.1"
+        }
+      ],
+      "condition": "Verify the GitLab CE or EE package and its vendor fix for compilation of user-supplied regular expressions."
+    },
+    {
       "id": "CVE-2026-85706",
       "product": "gitlab:gitlab",
       "source": "https://www.cve.org/CVERecord?id=CVE-2026-85706",
@@ -484,6 +520,44 @@
         }
       ],
       "condition": "Check the Recursor package for the DNS name decompression resource limits."
+    },
+    {
+      "id": "CVE-2026-110264",
+      "product": "ruby:ruby",
+      "source": "https://www.ruby-lang.org/en/news/2026/10/23/regexp-fixes-for-gitlab-cves/",
+      "ranges": [
+        {
+          "fixed": "3.3.13"
+        },
+        {
+          "introduced": "3.4.0",
+          "fixed": "3.4.12"
+        },
+        {
+          "introduced": "4.0.0",
+          "fixed": "4.0.9"
+        }
+      ],
+      "condition": "Verify that the service runs CRuby with the affected regexp engine and compiles externally supplied patterns. Check vendor backports."
+    },
+    {
+      "id": "CVE-2026-132825",
+      "product": "ruby:ruby",
+      "source": "https://github.com/ruby/ruby/security/advisories/GHSA-34m4-m9fh-gqp5",
+      "ranges": [
+        {
+          "fixed": "3.3.14"
+        },
+        {
+          "introduced": "3.4.0",
+          "fixed": "3.4.13"
+        },
+        {
+          "introduced": "4.0.0",
+          "fixed": "4.0.10"
+        }
+      ],
+      "condition": "Verify the CRuby runtime and vendor fixes. Review case conversion of externally supplied strings in the affected encodings."
     },
     {
       "id": "CVE-2026-33526",

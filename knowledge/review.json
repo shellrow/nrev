@@ -866,5 +866,47 @@
     "field": "server_component",
     "value": "not-MiniUPnPd/2.3.8",
     "product": null
+  },
+  {
+    "field": "server",
+    "value": "Ruby/3.4.13",
+    "product": "ruby:ruby",
+    "version": "3.4.13"
+  },
+  {
+    "field": "server_component",
+    "value": "Ruby/4.0.10",
+    "product": "ruby:ruby",
+    "version": "4.0.10"
+  },
+  {
+    "field": "server_header",
+    "value": "WEBrick/1.9.1 (Ruby/3.3.14/2026-11-18)",
+    "product": "ruby:ruby",
+    "version": "3.3.14"
+  },
+  {
+    "field": "server",
+    "value": "Microsoft-HTTPAPI/2.0",
+    "product": "microsoft:http_sys",
+    "version": null
+  },
+  {
+    "field": "server_header",
+    "value": "nginx/1.26.0 (Ruby/3.3.14/2026-11-18)",
+    "product": null,
+    "version": null
+  },
+  {
+    "field": "server_component",
+    "value": "JRuby/9.4.0",
+    "product": null,
+    "version": null
+  },
+  {
+    "field": "server",
+    "value": "Microsoft-HTTPAPI/2.0-preview",
+    "product": null,
+    "version": null
   }
 ]

@@ -587,8 +587,112 @@ fn bundled_advisories_respect_branch_fixes_and_product_scope() {
             "x-powered-by",
             "PHP/",
             "CVE-2026-109618",
+            "8.2.34",
+            "8.2.35",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109618",
             "8.3.35",
             "8.3.36",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109618",
+            "8.4.26",
+            "8.4.27",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109618",
+            "8.5.11",
+            "8.5.12",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109619",
+            "8.2.34",
+            "8.2.35",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109619",
+            "8.3.35",
+            "8.3.36",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109619",
+            "8.4.26",
+            "8.4.27",
+        ),
+        (
+            "x-powered-by",
+            "PHP/",
+            "CVE-2026-109619",
+            "8.5.11",
+            "8.5.12",
+        ),
+        ("server", "Ruby/", "CVE-2026-110264", "3.3.12", "3.3.13"),
+        ("server", "Ruby/", "CVE-2026-110264", "3.4.11", "3.4.12"),
+        ("server", "Ruby/", "CVE-2026-110264", "4.0.8", "4.0.9"),
+        ("server", "Ruby/", "CVE-2026-132825", "3.3.13", "3.3.14"),
+        ("server", "Ruby/", "CVE-2026-132825", "3.4.12", "3.4.13"),
+        ("server", "Ruby/", "CVE-2026-132825", "4.0.9", "4.0.10"),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "18.11.12",
+            "18.11.13",
+        ),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "19.0.9",
+            "19.0.10",
+        ),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "19.1.8",
+            "19.1.9",
+        ),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "19.2.8",
+            "19.2.9",
+        ),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "19.3.5",
+            "19.3.6",
+        ),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "19.4.2",
+            "19.4.3",
+        ),
+        (
+            "generator",
+            "GitLab ",
+            "CVE-2026-110264",
+            "19.5.0",
+            "19.5.1",
         ),
         ("server", "nginx/", "CVE-2026-123007", "1.30.6", "1.30.7"),
         ("server", "nginx/", "CVE-2026-123007", "1.31.8", "1.31.9"),
@@ -876,6 +980,126 @@ fn recorded_stack(order: &str, ttl: u8, window: u16) -> nrev::model::TcpIpObserv
     fp.sack_permitted = Some(true);
     fp.timestamps = order.contains("TS").then_some(true);
     fp
+}
+
+#[test]
+fn native_families_from_ethernet_syn_ack_and_ssh() {
+    let shared_order = "MSS,NOP,WS,SACK,TS";
+    for (family, order, ttl, window, scale, software, declared) in [
+        (
+            "linux",
+            "MSS,SACK,TS,NOP,WS",
+            62,
+            65160,
+            10,
+            "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20",
+            true,
+        ),
+        (
+            "windows",
+            shared_order,
+            126,
+            65535,
+            8,
+            "OpenSSH_for_Windows_9.5",
+            true,
+        ),
+        (
+            "freebsd",
+            shared_order,
+            62,
+            65535,
+            6,
+            "OpenSSH_10.0 FreeBSD-20250801",
+            true,
+        ),
+        (
+            "netbsd",
+            shared_order,
+            62,
+            32768,
+            3,
+            "OpenSSH_9.6 NetBSD_Secure_Shell-20240701-hpn13v14-lpk",
+            true,
+        ),
+        (
+            "openbsd",
+            "MSS,NOP,NOP,SACK,NOP,WS,NOP,NOP,TS",
+            62,
+            16384,
+            6,
+            "OpenSSH_10.0",
+            false,
+        ),
+        (
+            "darwin",
+            "MSS,NOP,WS,NOP,NOP,TS,SACK",
+            62,
+            65535,
+            6,
+            "OpenSSH_10.0",
+            false,
+        ),
+    ] {
+        let mut report = sample();
+        let ep = endpoint(&mut report);
+        ep.transport = Transport::Syn;
+        let mut fp = recorded_stack(order, ttl, window);
+        fp.window_scale = Some(scale);
+        ep.fingerprint = Some(fp);
+        let obs = &mut ep.observations[0];
+        obs.probe_id = "ssh".into();
+        obs.evidence.clear();
+        obs.banner = Some(nrev::probes::normalize_banner(format!(
+            "SSH-2.0-{software}\r\n"
+        )));
+        let inv = DB.inventory(&report, None).unwrap();
+        let host = &inv.hosts[0];
+        assert_eq!(host.operating_system.family.as_deref(), Some(family));
+        assert_eq!(host.operating_system.stack_matches.len(), 1);
+        assert!(!host.operating_system.stack_matches[0].window_variant);
+        assert_eq!(
+            host.operating_system.status,
+            if declared {
+                "corroborated_family"
+            } else {
+                "stack_inference"
+            }
+        );
+        assert!(
+            host.endpoints[0]
+                .service_platforms
+                .iter()
+                .all(|d| d.declared_release.is_none())
+        );
+    }
+}
+
+#[test]
+fn receive_window_variants_need_agreeing_service_evidence_on_the_same_endpoint() {
+    let mut report = sample();
+    http(&mut report, "Apache/2.4 (NetBSD 10.1)");
+    let ep = endpoint(&mut report);
+    ep.transport = Transport::Syn;
+    let mut fp = recorded_stack("MSS,NOP,WS,SACK,TS", 63, 32000);
+    fp.window_scale = Some(3);
+    ep.fingerprint = Some(fp);
+    let inv = DB.inventory(&report, None).unwrap();
+    let os = &inv.hosts[0].operating_system;
+    assert_eq!(os.family.as_deref(), Some("netbsd"));
+    assert!(os.stack_matches[0].window_variant);
+    let mut other = endpoint(&mut report).clone();
+    other.port = 8081;
+    other.fingerprint = None;
+    report.targets[0].endpoints.insert(other.port, other);
+    http(&mut report, "Apache/2.4");
+    let inv = DB.inventory(&report, None).unwrap();
+    assert_eq!(inv.hosts[0].operating_system.status, "service_hint_only");
+    assert!(inv.hosts[0].operating_system.stack_matches.is_empty());
+    http(&mut report, "Apache/2.4 (FreeBSD)");
+    let inv = DB.inventory(&report, None).unwrap();
+    assert_eq!(inv.hosts[0].operating_system.status, "conflicting");
+    assert!(inv.hosts[0].operating_system.stack_matches.is_empty());
 }
 
 #[test]
@@ -1279,9 +1503,16 @@ fn reviewed_positive_declarations_reach_the_inventory() {
             }
         }
         let result = DB.identify(ep).unwrap();
-        assert_eq!(result.technologies.len(), 1, "{case}");
-        let product = &result.technologies[0];
-        assert_eq!(product.id, case["product"].as_str().unwrap(), "{case}");
+        let expected = case["product"].as_str().unwrap();
+        let mut products = result.technologies.iter().filter(|t| t.id == expected);
+        let product = products.next().unwrap_or_else(|| panic!("{case}"));
+        assert!(products.next().is_none(), "{case}");
+        if field == "server_header" && value.starts_with("WEBrick/") {
+            assert!(result.technologies.iter().any(|t| t.id == "ruby:webrick"));
+            assert_eq!(result.technologies.len(), 2, "{case}");
+        } else {
+            assert_eq!(result.technologies.len(), 1, "{case}");
+        }
         assert_eq!(
             product.version.as_deref(),
             case["version"].as_str(),
