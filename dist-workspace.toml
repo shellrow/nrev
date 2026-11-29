@@ -17,3 +17,6 @@ pr-run-mode = "plan"
 install-updater = false
 # Path that installers should place binaries in
 install-path = "CARGO_HOME"
+
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
