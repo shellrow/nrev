@@ -1028,7 +1028,7 @@ fn native_families_from_ethernet_syn_ack_and_ssh() {
             62,
             16384,
             6,
-            "OpenSSH_10.0",
+            "OpenSSH_10.3",
             false,
         ),
         (
@@ -1037,7 +1037,7 @@ fn native_families_from_ethernet_syn_ack_and_ssh() {
             62,
             65535,
             6,
-            "OpenSSH_10.0",
+            "OpenSSH_10.3",
             false,
         ),
     ] {
@@ -1053,9 +1053,28 @@ fn native_families_from_ethernet_syn_ack_and_ssh() {
         obs.banner = Some(nrev::probes::normalize_banner(format!(
             "SSH-2.0-{software}\r\n"
         )));
+        if family == "darwin" {
+            obs.evidence.push(evidence("bonjour_ssh_osxvers", "25"));
+        }
         let inv = DB.inventory(&report, None).unwrap();
         let host = &inv.hosts[0];
         assert_eq!(host.operating_system.family.as_deref(), Some(family));
+        let expected: &[&str] = match family {
+            "linux" => &["24.04"],
+            "freebsd" => &["14.4", "15.0", "15.1"],
+            "netbsd" => &["9.x", "10.x"],
+            "openbsd" => &["7.9"],
+            "darwin" => &["26"],
+            _ => &[],
+        };
+        let hints = &host.operating_system.release_hints;
+        if expected.is_empty() {
+            assert!(hints.is_empty());
+        } else {
+            assert_eq!(hints.len(), 1);
+            assert_eq!(hints[0].candidates, expected);
+            assert!(!hints[0].sources.is_empty());
+        }
         assert_eq!(host.operating_system.stack_matches.len(), 1);
         assert!(!host.operating_system.stack_matches[0].window_variant);
         assert_eq!(
@@ -1071,6 +1090,74 @@ fn native_families_from_ethernet_syn_ack_and_ssh() {
                 .service_platforms
                 .iter()
                 .all(|d| d.declared_release.is_none())
+        );
+    }
+}
+
+#[test]
+fn smb_cipher_requires_a_matching_windows_endpoint() {
+    let mut report = sample();
+    let ep = endpoint(&mut report);
+    ep.transport = Transport::Syn;
+    let obs = &mut ep.observations[0];
+    obs.probe_id = "smb".into();
+    obs.evidence = vec![
+        evidence("smb_dialect", "3.1.1"),
+        evidence("smb_signing", "enabled"),
+        evidence("smb_cipher", "AES-256-GCM"),
+    ];
+    let windows = recorded_stack("MSS,NOP,WS,NOP,NOP,SACK", 121, 65535);
+    ep.fingerprint = Some(windows.clone());
+    let mut other = ep.clone();
+    other.port = 8081;
+    other.observations.clear();
+    report.targets[0].endpoints.insert(other.port, other);
+    let inv = DB.inventory(&report, None).unwrap();
+    let hints = &inv.hosts[0].operating_system.release_hints;
+    assert_eq!(hints.len(), 1);
+    assert_eq!(hints[0].candidates, ["11 or later", "Server 2022 or later"]);
+    assert_eq!(hints[0].basis, "protocol_capability");
+    endpoint(&mut report).fingerprint = None;
+    assert!(
+        DB.inventory(&report, None).unwrap().hosts[0]
+            .operating_system
+            .release_hints
+            .is_empty()
+    );
+    report.targets[0].endpoints.remove(&8081);
+    endpoint(&mut report).fingerprint = Some(recorded_stack("MSS,SACK,TS,NOP,WS", 62, 65160));
+    assert!(
+        DB.inventory(&report, None).unwrap().hosts[0]
+            .operating_system
+            .release_hints
+            .is_empty()
+    );
+}
+
+#[test]
+fn package_series_requires_the_vendor_upstream_version_and_upload_series() {
+    let mut report = sample();
+    for (software, expected) in [
+        ("OpenSSH_9.6p1 Ubuntu-3ubuntu13", Some("24.04")),
+        ("OpenSSH_9.6p1 Ubuntu-3ubuntu13.7", Some("24.04")),
+        ("OpenSSH_9.2p1 Debian-2+deb12u2", Some("12")),
+        ("OpenSSH_9.6p1 Ubuntu-3ubuntu13.7~ppa1", None),
+        ("OpenSSH_9.6p1 Ubuntu-3ubuntu12.20", None),
+        ("OpenSSH_9.5p1 Ubuntu-3ubuntu13.20", None),
+        ("OpenSSH_9.2p1 Debian-2+deb12u2~bpo11+1", None),
+        ("OpenSSH_10.3", None),
+    ] {
+        let obs = &mut endpoint(&mut report).observations[0];
+        obs.probe_id = "ssh".into();
+        obs.banner = Some(nrev::probes::normalize_banner(format!(
+            "SSH-2.0-{software}\r\n"
+        )));
+        let inv = DB.inventory(&report, None).unwrap();
+        let hints = &inv.hosts[0].operating_system.release_hints;
+        assert_eq!(
+            hints.first().map(|r| r.candidates[0].as_str()),
+            expected,
+            "{software}"
         );
     }
 }
@@ -1119,10 +1206,17 @@ fn native_platforms_distinguish_stack_environment_and_release() {
             .as_deref(),
         Some("24.04")
     );
-    http(&mut report, "Apache/2.4.62 (Win64)");
+    assert!(host.operating_system.distributions.contains("Ubuntu"));
+    assert_eq!(
+        host.operating_system.release_hints[0].basis,
+        "service_declaration"
+    );
+    assert_eq!(host.operating_system.release_hints[0].candidates, ["24.04"]);
+    http(&mut report, "Apache/2.4.62 (Windows 11)");
     let result = DB.inventory(&report, None).unwrap();
     assert_eq!(result.hosts[0].operating_system.status, "conflicting");
     assert!(result.hosts[0].operating_system.family.is_none());
+    assert!(result.hosts[0].operating_system.release_hints.is_empty());
     endpoint(&mut report).fingerprint = None;
     assert_eq!(
         DB.inventory(&report, None).unwrap().hosts[0]

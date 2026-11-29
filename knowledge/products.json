@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": "2026.11.29.1",
+  "revision": "2026.11.29.2",
   "products": [
     {
       "id": "nginx:nginx",
@@ -1388,6 +1388,212 @@
       "family": "windows",
       "environment": "Windows HTTP Server API",
       "pattern": "Microsoft-HTTPAPI/2\\.0"
+    },
+    {
+      "field": "server",
+      "family": "windows",
+      "environment": "Windows",
+      "pattern": "[a-zA-Z0-9./_+~-]{1,160} \\(Windows (?P<version>[0-9]{1,4}(?:\\.[0-9]{1,3}){0,2})\\)"
+    },
+    {
+      "field": "server",
+      "family": "windows",
+      "environment": "Windows Server",
+      "pattern": "[a-zA-Z0-9./_+~-]{1,160} \\(Windows Server (?P<version>[0-9]{1,4}(?:\\.[0-9]{1,3}){0,2})\\)"
+    },
+    {
+      "field": "server",
+      "family": "linux",
+      "environment": "Fedora",
+      "pattern": "[a-zA-Z0-9./_+~-]{1,160} \\(Fedora (?P<version>[0-9]{1,4}(?:\\.[0-9]{1,3}){0,2})\\)"
+    },
+    {
+      "field": "server",
+      "family": "linux",
+      "environment": "Alpine Linux",
+      "pattern": "[a-zA-Z0-9./_+~-]{1,160} \\(Alpine Linux (?P<version>[0-9]{1,4}(?:\\.[0-9]{1,3}){0,2})\\)"
+    }
+  ],
+  "release_rules": [
+    {
+      "family": "linux",
+      "platform": "Ubuntu",
+      "signal": "ssh_package_series",
+      "value": "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3ubuntu13",
+      "candidates": [
+        "24.04"
+      ],
+      "sources": [
+        "https://ubuntu.com/security/notices/USN-8928-1",
+        "https://ubuntu.com/security/notices/USN-6859-1"
+      ]
+    },
+    {
+      "family": "linux",
+      "platform": "Ubuntu",
+      "signal": "ssh_package_series",
+      "value": "SSH-2.0-OpenSSH_8.9p1 Ubuntu-3ubuntu0",
+      "candidates": [
+        "22.04"
+      ],
+      "sources": [
+        "https://ubuntu.com/security/notices/USN-8928-1",
+        "https://ubuntu.com/security/notices/USN-6859-1"
+      ]
+    },
+    {
+      "family": "linux",
+      "platform": "Ubuntu",
+      "signal": "ssh_package_series",
+      "value": "SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3",
+      "candidates": [
+        "26.04"
+      ],
+      "sources": [
+        "https://ubuntu.com/security/notices/USN-8928-1"
+      ]
+    },
+    {
+      "family": "linux",
+      "platform": "Debian",
+      "signal": "ssh_package_series",
+      "value": "SSH-2.0-OpenSSH_9.2p1 Debian-2+deb12",
+      "candidates": [
+        "12"
+      ],
+      "sources": [
+        "https://tracker.debian.org/news/1644736/accepted-openssh-192p1-2deb12u6-source-into-proposed-updates/"
+      ]
+    },
+    {
+      "family": "freebsd",
+      "platform": "FreeBSD",
+      "signal": "ssh_ident",
+      "value": "SSH-2.0-OpenSSH_10.0 FreeBSD-20250801",
+      "candidates": [
+        "14.4",
+        "15.0",
+        "15.1"
+      ],
+      "sources": [
+        "https://github.com/freebsd/freebsd-src/blob/releng/14.4/crypto/openssh/version.h",
+        "https://github.com/freebsd/freebsd-src/blob/releng/15.0/crypto/openssh/version.h",
+        "https://github.com/freebsd/freebsd-src/blob/releng/15.1/crypto/openssh/version.h"
+      ]
+    },
+    {
+      "family": "freebsd",
+      "platform": "FreeBSD",
+      "signal": "ssh_ident",
+      "value": "SSH-2.0-OpenSSH_9.9 FreeBSD-20250219",
+      "candidates": [
+        "14.3"
+      ],
+      "sources": [
+        "https://github.com/freebsd/freebsd-src/blob/releng/14.3/crypto/openssh/version.h"
+      ]
+    },
+    {
+      "family": "netbsd",
+      "platform": "NetBSD",
+      "signal": "ssh_ident",
+      "value": "SSH-2.0-OpenSSH_9.6 NetBSD_Secure_Shell-20240701-hpn13v14-lpk",
+      "candidates": [
+        "9.x",
+        "10.x"
+      ],
+      "sources": [
+        "https://github.com/NetBSD/src/blob/netbsd-9/crypto/external/bsd/openssh/dist/version.h",
+        "https://github.com/NetBSD/src/blob/netbsd-10/crypto/external/bsd/openssh/dist/version.h"
+      ]
+    },
+    {
+      "family": "openbsd",
+      "platform": "OpenBSD",
+      "signal": "ssh_ident",
+      "value": "SSH-2.0-OpenSSH_10.2",
+      "candidates": [
+        "7.8"
+      ],
+      "sources": [
+        "https://www.openbsd.org/78.html"
+      ]
+    },
+    {
+      "family": "openbsd",
+      "platform": "OpenBSD",
+      "signal": "ssh_ident",
+      "value": "SSH-2.0-OpenSSH_10.3",
+      "candidates": [
+        "7.9"
+      ],
+      "sources": [
+        "https://www.openbsd.org/79.html"
+      ]
+    },
+    {
+      "family": "openbsd",
+      "platform": "OpenBSD",
+      "signal": "ssh_ident",
+      "value": "SSH-2.0-OpenSSH_10.6",
+      "candidates": [
+        "8.0"
+      ],
+      "sources": [
+        "https://www.openbsd.org/80.html"
+      ]
+    },
+    {
+      "family": "windows",
+      "platform": "Windows",
+      "signal": "smb.negotiated_cipher",
+      "value": "AES-256-GCM",
+      "candidates": [
+        "11 or later",
+        "Server 2022 or later"
+      ],
+      "sources": [
+        "https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-feature-descriptions"
+      ]
+    },
+    {
+      "family": "darwin",
+      "platform": "macOS",
+      "signal": "bonjour.osxvers",
+      "value": "23",
+      "candidates": [
+        "14"
+      ],
+      "sources": [
+        "https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-878.260.1/mDNSMacOSX/mDNSMacOSX.c",
+        "https://developer.apple.com/news/releases/"
+      ]
+    },
+    {
+      "family": "darwin",
+      "platform": "macOS",
+      "signal": "bonjour.osxvers",
+      "value": "24",
+      "candidates": [
+        "15"
+      ],
+      "sources": [
+        "https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-878.260.1/mDNSMacOSX/mDNSMacOSX.c",
+        "https://developer.apple.com/news/releases/"
+      ]
+    },
+    {
+      "family": "darwin",
+      "platform": "macOS",
+      "signal": "bonjour.osxvers",
+      "value": "25",
+      "candidates": [
+        "26"
+      ],
+      "sources": [
+        "https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-878.260.1/mDNSMacOSX/mDNSMacOSX.c",
+        "https://developer.apple.com/news/releases/"
+      ]
     }
   ]
 }

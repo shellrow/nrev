@@ -72,6 +72,8 @@ pub struct Catalog {
     pub stack_profiles: Vec<StackProfile>,
     #[serde(default)]
     pub platform_claims: Vec<PlatformClaim>,
+    #[serde(default)]
+    pub release_rules: Vec<ReleaseRule>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -96,11 +98,55 @@ pub struct PlatformClaim {
     pub pattern: String,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReleaseRule {
+    pub family: String,
+    pub platform: String,
+    pub signal: String,
+    pub value: String,
+    pub candidates: Vec<String>,
+    pub sources: Vec<String>,
+}
+
 pub fn compile_platforms(db: &Catalog) -> Result<Vec<Regex>> {
     ensure!(
         db.stack_profiles.len() <= 128 && db.platform_claims.len() <= 64,
         "too many platform rules"
     );
+    ensure!(db.release_rules.len() <= 512, "too many release rules");
+    let mut keys = BTreeSet::new();
+    let label = |v: &str| {
+        !v.is_empty()
+            && v.len() <= 64
+            && v.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b" .+-".contains(&b))
+    };
+    for r in &db.release_rules {
+        ensure!(
+            identifier(&r.family)
+                && label(&r.platform)
+                && matches!(
+                    r.signal.as_str(),
+                    "ssh_ident"
+                        | "ssh_package_series"
+                        | "smb.negotiated_cipher"
+                        | "bonjour.osxvers"
+                )
+                && !r.value.is_empty()
+                && r.value.len() <= 255
+                && r.value.bytes().all(|b| (32..=126).contains(&b))
+                && keys.insert((&r.family, &r.signal, &r.value))
+                && (1..=16).contains(&r.candidates.len())
+                && r.candidates.iter().all(|v| label(v))
+                && (1..=16).contains(&r.sources.len())
+                && r.sources.iter().all(|v| v.starts_with("https://")
+                    && v.len() <= 512
+                    && v.bytes().all(|b| b.is_ascii_graphic())),
+            "invalid release rule for {}",
+            r.platform
+        );
+    }
     let mut ids = BTreeSet::new();
     for r in &db.stack_profiles {
         let options: Vec<_> = r.order.split(',').collect();

@@ -179,7 +179,7 @@ pub struct ScanArgs {
     /// Display the technology inventory with candidates from the bundled vendor advisories.
     #[arg(long)]
     pub bundled_advisories: bool,
-    /// Collect TCP SYN fingerprints and display the native OS and service inventory (requires packet capture access).
+    /// Collect native TCP SYN fingerprints and OS release evidence (requires packet capture access).
     #[arg(short = 'O', long = "os", visible_aliases = ["native-os", "os-detect"])]
     pub native_os: bool,
     #[command(flatten)]

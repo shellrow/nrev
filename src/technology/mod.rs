@@ -5,7 +5,7 @@ mod external;
 pub(crate) mod html;
 mod observe;
 mod platform;
-pub use platform::{OperatingSystem, ServicePlatform, StackMatch};
+pub use platform::{OperatingSystem, ReleaseHint, ServicePlatform, StackMatch};
 
 use crate::model::{EndpointResult, EndpointState, REPORT_SCHEMA_VERSION, ScanReport, Transport};
 pub use advisory::{
@@ -29,6 +29,7 @@ pub struct KnowledgeBase {
     cpes: BTreeMap<String, usize>,
     stack_index: BTreeMap<String, Vec<usize>>,
     platform_patterns: Vec<regex::Regex>,
+    release_index: BTreeMap<String, Vec<usize>>,
     prefilters: BTreeMap<Field, regex::RegexSet>,
 }
 
@@ -160,6 +161,10 @@ impl KnowledgeBase {
                 .or_default()
                 .push(i);
         }
+        let mut release_index = BTreeMap::<String, Vec<usize>>::new();
+        for (i, rule) in db.release_rules.iter().enumerate() {
+            release_index.entry(rule.value.clone()).or_default().push(i);
+        }
         let mut prefilters = BTreeMap::new();
         for (&field, rules) in &index {
             if rules.len() > 16 {
@@ -181,6 +186,7 @@ impl KnowledgeBase {
         Ok(Self {
             cpes,
             stack_index,
+            release_index,
             platform_patterns,
             db,
             index,

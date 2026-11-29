@@ -263,9 +263,7 @@ pub(super) fn signals(obs: &ProbeObservation, transport: Transport) -> Signals<'
                 }
                 if let Some((products, has_comment)) = server.and_then(server_products) {
                     s.server_comment = has_comment;
-                    if has_comment {
-                        s.platform = server.map(|v| (Field::Server, "server", v));
-                    }
+                    s.platform = server.map(|v| (Field::Server, "server", v));
                     for (i, token) in products.into_iter().enumerate() {
                         if token.len() <= 160 {
                             s.facts.push(("http.server_product", "server", token));
@@ -294,33 +292,20 @@ pub(super) fn signals(obs: &ProbeObservation, transport: Transport) -> Signals<'
             }
         }
         "ssh" if tcp => {
-            // Older reports can contain a preamble in ident or a partial final line.
-            if let Some(banner) = &obs.banner
-                && let Some(line) = banner
-                    .raw
-                    .get(..banner.raw.len().min(4096))
-                    .and_then(|s| s.split_inclusive('\n').find(|l| l.starts_with("SSH-")))
-                && line.ends_with('\n')
-                && line.len() <= 255
-            {
-                let value = line.trim_end_matches(['\r', '\n']);
-                if value.bytes().all(|b| (32..=126).contains(&b))
-                    && let Some((protocol, software)) =
-                        value.strip_prefix("SSH-").and_then(|v| v.split_once('-'))
-                    && matches!(protocol, "1.99" | "2.0" | "1.5")
-                    && software
-                        .as_bytes()
-                        .first()
-                        .is_some_and(u8::is_ascii_graphic)
-                {
-                    s.facts.push(("ssh.protocol", "banner.raw", protocol));
-                    let token = software.split(' ').next().unwrap_or_default();
-                    if token.len() <= 160 {
-                        s.facts.push(("ssh.software", "banner.raw", token));
-                    }
-                    s.platform = Some((Field::SshIdent, "banner.raw", value));
-                    s.declarations.push((Field::SshIdent, "banner.raw", value));
+            if let Some((value, protocol, software)) = ssh_identification(obs) {
+                s.facts.push(("ssh.protocol", "banner.raw", protocol));
+                let token = software.split(' ').next().unwrap_or_default();
+                if token.len() <= 160 {
+                    s.facts.push(("ssh.software", "banner.raw", token));
                 }
+                if let Some(major) = unique(obs, "bonjour_ssh_osxvers")
+                    && major.parse::<u8>().is_ok_and(|v| v.to_string() == major)
+                {
+                    s.facts
+                        .push(("bonjour.osxvers", "bonjour_ssh_osxvers", major));
+                }
+                s.platform = Some((Field::SshIdent, "banner.raw", value));
+                s.declarations.push((Field::SshIdent, "banner.raw", value));
             }
         }
         "smtp" | "ftp" | "greeting" if tcp => {
@@ -374,6 +359,13 @@ pub(super) fn signals(obs: &ProbeObservation, transport: Transport) -> Signals<'
             {
                 s.facts.push(("smb.dialect", "smb_dialect", dialect));
                 s.facts.push(("smb.signing", "smb_signing", signing));
+                if dialect == "3.1.1"
+                    && let Some(cipher @ ("AES-256-GCM" | "AES-128-GCM" | "AES-128-CCM" | "none")) =
+                        unique(obs, "smb_cipher")
+                {
+                    s.facts
+                        .push(("smb.negotiated_cipher", "smb_cipher", cipher));
+                }
             }
         }
         "rdp" if tcp => {
@@ -479,4 +471,27 @@ pub(super) fn signals(obs: &ProbeObservation, transport: Transport) -> Signals<'
         _ => {}
     }
     s
+}
+
+/// Read a complete RFC 4253 identification line, including any distributor comment.
+pub(super) fn ssh_identification(obs: &ProbeObservation) -> Option<(&str, &str, &str)> {
+    let raw = &obs.banner.as_ref()?.raw;
+    let bounded = &raw.as_bytes()[..raw.len().min(4096)];
+    let line = bounded
+        .split_inclusive(|&b| b == b'\n')
+        .find(|line| line.starts_with(b"SSH-"))?;
+    let line = std::str::from_utf8(line).ok()?;
+    if line.len() > 255 {
+        return None;
+    }
+    let value = line.strip_suffix('\n')?;
+    let value = value.strip_suffix('\r').unwrap_or(value);
+    let (protocol, software) = value.strip_prefix("SSH-")?.split_once('-')?;
+    (matches!(protocol, "1.99" | "2.0" | "1.5")
+        && value.bytes().all(|b| (32..=126).contains(&b))
+        && software
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_graphic))
+    .then_some((value, protocol, software))
 }

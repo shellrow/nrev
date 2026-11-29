@@ -106,6 +106,27 @@ fn append_os(host_tree: &mut Tree<String>, os: &OperatingSystem, detailed: bool)
         None => status,
     };
     host_tree.push(Tree::new(format!("OS: {label}")));
+    if !os.distributions.is_empty() {
+        host_tree.push(Tree::new(format!(
+            "Distribution reported by services: {}",
+            os.distributions
+                .iter()
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    for hint in &os.release_hints {
+        let source = match hint.basis {
+            "advertised_build_series" => format!("Bonjour build series for SSH port {}", hint.port),
+            basis => format!("{} on port {}", basis.replace('_', " "), hint.port),
+        };
+        host_tree.push(Tree::new(format!(
+            "Release hint: {} {} ({source})",
+            hint.platform,
+            hint.candidates.join(" / ")
+        )));
+    }
     if !detailed {
         return;
     }
