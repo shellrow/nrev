@@ -18,8 +18,8 @@ use crate::{
     probes::{ProbeContext, select_builtin_probes},
     service_db::apply_legacy_service_signatures,
     transport::{
-        Connector, ProbeConnection, SynPortStatus, estimate_tcp_rtt, syn_scan_target,
-        syn_scan_targets,
+        Connector, ProbeConnection, SynPortStatus, estimate_tcp_rtt, syn_scan_batch,
+        syn_scan_target, syn_target_batches,
     },
 };
 
@@ -1179,11 +1179,24 @@ async fn scan_syn_transport_phase(
     targets: Vec<(crate::model::Target, Vec<u16>)>,
     config: &ScanConfig,
 ) -> Vec<TargetPhaseResult> {
+    let mut results = Vec::with_capacity(targets.len());
+    for batch in syn_target_batches(targets, config.interface.as_deref(), |(target, _)| {
+        target.address
+    }) {
+        results.extend(scan_syn_transport_batch(batch, config).await);
+    }
+    results
+}
+
+async fn scan_syn_transport_batch(
+    targets: Vec<(crate::model::Target, Vec<u16>)>,
+    config: &ScanConfig,
+) -> Vec<TargetPhaseResult> {
     let syn_inputs = targets
         .iter()
-        .map(|(target, ports)| (target.address, ports.clone()))
+        .map(|(target, ports)| (target.address, ports.as_slice()))
         .collect::<Vec<_>>();
-    let syn_results = syn_scan_targets(
+    let syn_results = syn_scan_batch(
         &syn_inputs,
         config.connect_timeout,
         config.interface.as_deref(),

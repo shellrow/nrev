@@ -1,5 +1,9 @@
 # nrev
 
+[![crates.io version](https://img.shields.io/crates/v/nrev.svg)](https://crates.io/crates/nrev)
+[![GitHub release](https://img.shields.io/github/v/release/shellrow/nrev.svg?label=GitHub%20release)](https://github.com/shellrow/nrev/releases/latest)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
+
 A cross-platform tool for port scanning, host discovery, and service probing.
 
 Features:
@@ -90,7 +94,7 @@ identified as HTTP or HTTPS without choosing a probe. Add `-O` or
 users can request a separately installed Nmap with `--nmap` or `--nmap-os`.
 
 ```sh
-nrev port 127.0.0.1 --ports 22,80,443 -O
+nrev port 192.0.2.10 --ports 22,80,443 -O
 ```
 
 Only scan systems you own or have permission to test.

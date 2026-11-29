@@ -91,7 +91,7 @@ to display advisory candidates from the scan in the same command.
 
 ```sh
 nrev port 127.0.0.1:8080 --probes http --service --format json --output observations.json
-nrev port 127.0.0.1 --ports 22,80,443 --os
+nrev port 192.0.2.10 --ports 22,80,443 --os
 nrev inventory observations.json --format human
 nrev inventory observations.json --advisories advisories.json
 ```

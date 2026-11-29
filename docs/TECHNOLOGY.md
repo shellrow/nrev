@@ -34,7 +34,7 @@ declarations can therefore remain unknown.
 ```sh
 nrev port 192.0.2.10 --ports 22,80,443,9443,9999 --bundled-advisories
 nrev port 127.0.0.1:43210 --service --format json --output scan.json
-nrev port 127.0.0.1 --ports 22,80,443 --os --output stack.json
+nrev port 192.0.2.10 --ports 22,80,443 --os --output stack.json
 nrev inventory stack.json --format human
 nrev inventory scan.json --bundled-advisories
 nrev inventory scan.json --nvd local-nvd-page.json
