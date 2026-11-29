@@ -648,7 +648,7 @@ async fn syn_probe(
 ) -> std::io::Result<SynAckObservation> {
     let (_reservation, source_port) = reserve_syn_source(address)?;
     let sequence = rand::random::<u32>();
-    let interface = resolve_interface(interface_name)?;
+    let interface = resolve_syn_interface(address, interface_name)?;
     let config = datalink_config(timeout_window);
     let nex_interface = NexInterface::from(interface.clone());
 
@@ -704,7 +704,7 @@ pub async fn syn_scan_target(
 ) -> std::io::Result<BTreeMap<u16, SynPortStatus>> {
     let (_reservation, source_port) = reserve_syn_source(address)?;
     let sequence = rand::random::<u32>();
-    let interface = resolve_interface(interface_name)?;
+    let interface = resolve_syn_interface(address, interface_name)?;
     let config = datalink_config(timeout_window).with_read_buffer_size(SYN_BATCH_READ_BUFFER);
     let nex_interface = NexInterface::from(interface.clone());
 
@@ -763,13 +763,37 @@ pub async fn syn_scan_targets(
     timeout_window: Duration,
     interface_name: Option<&str>,
 ) -> std::io::Result<BTreeMap<IpAddr, BTreeMap<u16, SynPortStatus>>> {
-    if targets.is_empty() {
-        return Ok(BTreeMap::new());
+    let mut results = BTreeMap::new();
+    let inputs = targets.iter().map(|(ip, ports)| (*ip, ports.as_slice()));
+    for batch in syn_target_batches(inputs, interface_name, |(ip, _)| *ip) {
+        results.extend(syn_scan_batch(&batch, timeout_window, interface_name).await?);
     }
+    Ok(results)
+}
 
-    let (_reservation, source_port) = reserve_syn_source(targets[0].0)?;
+// Each capture uses one interface. Keep loopback errors local to that batch.
+pub(crate) fn syn_target_batches<T>(
+    targets: impl IntoIterator<Item = T>,
+    interface_name: Option<&str>,
+    address: impl Fn(&T) -> IpAddr,
+) -> impl Iterator<Item = Vec<T>> {
+    let (local, routed): (Vec<_>, Vec<_>) = targets.into_iter().partition(|target| {
+        (interface_name.is_none() || cfg!(windows)) && address(target).is_loopback()
+    });
+    [local, routed]
+        .into_iter()
+        .filter(|batch| !batch.is_empty())
+}
+
+pub(crate) async fn syn_scan_batch(
+    targets: &[(IpAddr, &[u16])],
+    timeout_window: Duration,
+    interface_name: Option<&str>,
+) -> std::io::Result<BTreeMap<IpAddr, BTreeMap<u16, SynPortStatus>>> {
+    let address = targets[0].0;
+    let interface = resolve_syn_interface(address, interface_name)?;
+    let (_reservation, source_port) = reserve_syn_source(address)?;
     let sequence = rand::random::<u32>();
-    let interface = resolve_interface(interface_name)?;
     let destination_macs = crate::neighbor::destination_macs(
         &interface,
         &targets
@@ -816,7 +840,7 @@ pub async fn syn_scan_targets(
         let Some(&dst_mac) = destination_macs.get(address) else {
             continue;
         };
-        for port in ports {
+        for port in *ports {
             let packet =
                 build_tcp_syn_packet(&interface, *address, *port, dst_mac, source_port, sequence)?;
             crate::capture::send_packet(&mut *tx, &interface, &packet)
@@ -975,16 +999,16 @@ fn parse_syn_scan_frames(
 }
 
 fn parse_syn_scan_frames_multi(
-    targets: &[(IpAddr, Vec<u16>)],
+    targets: &[(IpAddr, &[u16])],
     source_port: u16,
     sequence: u32,
     frames: Vec<Frame>,
 ) -> BTreeMap<IpAddr, BTreeMap<u16, SynPortStatus>> {
-    let target_ports = targets
-        .iter()
-        .map(|(address, ports)| (*address, ports.iter().copied().collect::<HashSet<_>>()))
-        .collect::<BTreeMap<_, _>>();
     let mut results = BTreeMap::<IpAddr, BTreeMap<u16, SynPortStatus>>::new();
+    for &(address, ports) in targets {
+        let requested = results.entry(address).or_default();
+        requested.extend(ports.iter().map(|&port| (port, SynPortStatus::Filtered)));
+    }
 
     for frame in frames {
         let Some(ip) = frame.ip else {
@@ -1000,7 +1024,7 @@ fn parse_syn_scan_frames_multi(
         } else {
             continue;
         };
-        let Some(port_set) = target_ports.get(&src_ip) else {
+        let Some(requested) = results.get_mut(&src_ip) else {
             continue;
         };
         let ttl_hint = if let Some(ref ipv4) = ip.ipv4 {
@@ -1017,9 +1041,12 @@ fn parse_syn_scan_frames_multi(
         {
             continue;
         }
-        if tcp.destination != source_port || !port_set.contains(&tcp.source) {
+        if tcp.destination != source_port {
             continue;
         }
+        let Some(status) = requested.get_mut(&tcp.source) else {
+            continue;
+        };
         let features = extract_tcp_option_signature(&tcp.options);
         let observation = SynAckObservation {
             ttl_hint,
@@ -1036,27 +1063,11 @@ fn parse_syn_scan_frames_multi(
             timestamps: features.timestamps,
         };
         if observation.syn_ack_seen {
-            results
-                .entry(src_ip)
-                .or_default()
-                .insert(tcp.source, SynPortStatus::Open(observation));
+            *status = SynPortStatus::Open(observation);
         } else if observation.rst_seen {
-            results
-                .entry(src_ip)
-                .or_default()
-                .insert(tcp.source, SynPortStatus::Closed(Some(observation)));
+            *status = SynPortStatus::Closed(Some(observation));
         }
     }
-
-    for (address, ports) in targets {
-        let target_results = results.entry(*address).or_default();
-        for port in ports {
-            target_results
-                .entry(*port)
-                .or_insert(SynPortStatus::Filtered);
-        }
-    }
-
     results
 }
 
@@ -1450,6 +1461,30 @@ fn capture_parse_option(interface: &Interface) -> nex::packet::frame::ParseOptio
     parse_option
 }
 
+fn resolve_syn_interface(address: IpAddr, name: Option<&str>) -> std::io::Result<Interface> {
+    if cfg!(windows) && address.is_loopback() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "raw SYN probes to loopback addresses are unsupported on Windows",
+        ));
+    }
+    if name.is_some() || !address.is_loopback() {
+        return resolve_interface(name);
+    }
+    let loopback = match address {
+        IpAddr::V4(_) => IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        IpAddr::V6(_) => IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+    };
+    crate::interface::get_interface_by_ip(loopback)
+        .filter(Interface::is_loopback)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("no loopback interface for {address}"),
+            )
+        })
+}
+
 pub(crate) fn resolve_interface(interface_name: Option<&str>) -> std::io::Result<Interface> {
     if let Some(name) = interface_name {
         return get_interface_by_name(name.to_string()).ok_or_else(|| {
@@ -1521,6 +1556,25 @@ mod tests {
         interface.ipv4.push("192.0.2.1/24".parse().unwrap());
         interface.ipv6.push("2001:db8::1/64".parse().unwrap());
         interface
+    }
+
+    #[test]
+    fn implicit_syn_interface_separates_loopback_targets() {
+        let local: IpAddr = "127.0.0.2".parse().unwrap();
+        let local_v6: IpAddr = "::1".parse().unwrap();
+        let remote: IpAddr = "192.0.2.1".parse().unwrap();
+        let batches: Vec<_> =
+            syn_target_batches([local, remote, local_v6], None, |ip| *ip).collect();
+        assert_eq!(batches, [vec![local, local_v6], vec![remote]]);
+        if cfg!(windows) {
+            assert_eq!(
+                resolve_syn_interface(local, None).unwrap_err().kind(),
+                std::io::ErrorKind::Unsupported
+            );
+        } else {
+            assert!(resolve_syn_interface(local, None).unwrap().is_loopback());
+            assert!(resolve_syn_interface(local, Some("missing-nrev-test-interface")).is_err());
+        }
     }
 
     #[test]
@@ -1598,13 +1652,32 @@ mod tests {
             ));
             assert!(matches!(
                 parse_syn_scan_frames_multi(
-                    &[(address, vec![80])],
+                    &[(address, &[80])],
                     source_port,
                     123,
                     vec![reply.clone()]
                 )[&address][&80],
                 SynPortStatus::Filtered
             ));
+            // Distinct hostnames may resolve to one address with different port lists.
+            let mut second = reply.clone();
+            second
+                .transport
+                .as_mut()
+                .unwrap()
+                .tcp
+                .as_mut()
+                .unwrap()
+                .source = 443;
+            let results = parse_syn_scan_frames_multi(
+                &[(address, &[80, 8080]), (address, &[443])],
+                source_port,
+                sequence,
+                vec![reply.clone(), second],
+            );
+            assert!(matches!(results[&address][&80], SynPortStatus::Open(_)));
+            assert!(matches!(results[&address][&443], SynPortStatus::Open(_)));
+            assert!(matches!(results[&address][&8080], SynPortStatus::Filtered));
             reply
                 .transport
                 .as_mut()
