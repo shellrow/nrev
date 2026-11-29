@@ -97,6 +97,12 @@ fn append_os(host_tree: &mut Tree<String>, os: &OperatingSystem, detailed: bool)
     let status = os.status.replace('_', " ");
     let label = match &os.family {
         Some(family) => format!("{family} ({status})"),
+        None if !os.service_families.is_empty() => {
+            format!(
+                "{status} (service reports {})",
+                os.service_families.join(", ")
+            )
+        }
         None => status,
     };
     host_tree.push(Tree::new(format!("OS: {label}")));
@@ -107,8 +113,13 @@ fn append_os(host_tree: &mut Tree<String>, os: &OperatingSystem, detailed: bool)
         let location = matched
             .port
             .map_or_else(|| "host fingerprint".into(), |p| format!("TCP port {p}"));
+        let detail = if matched.window_variant {
+            ", receive window differs, supported by service declaration"
+        } else {
+            ""
+        };
         host_tree.push(Tree::new(format!(
-            "{} stack on {location} ({})",
+            "{} stack on {location} ({}{detail})",
             matched.family, matched.profile
         )));
     }

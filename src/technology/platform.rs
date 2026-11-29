@@ -18,6 +18,9 @@ pub struct StackMatch {
     pub port: Option<u16>,
     pub family: String,
     pub profile: String,
+    /// A different receive window required a matching service declaration on this port.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub window_variant: bool,
     pub source: String,
 }
 
@@ -39,16 +42,22 @@ impl KnowledgeBase {
     ) -> OperatingSystem {
         let mut stack_matches = Vec::new();
         let mut endpoint_fingerprints = false;
-        for (&port, endpoint) in &target.endpoints {
+        // Inventory entries are built in the same port order as the endpoint map.
+        for ((&port, endpoint), inventory) in target.endpoints.iter().zip(endpoints) {
             if let Some(fp) = &endpoint.fingerprint {
                 endpoint_fingerprints = true;
                 if endpoint.state == EndpointState::Open && endpoint.transport == Transport::Syn {
-                    self.stack_matches(fp, Some(port), &mut stack_matches);
+                    self.stack_matches(
+                        fp,
+                        Some(port),
+                        &inventory.service_platforms,
+                        &mut stack_matches,
+                    );
                 }
             }
         }
         if !endpoint_fingerprints && let Some(fp) = &target.fingerprint {
-            self.stack_matches(fp, None, &mut stack_matches);
+            self.stack_matches(fp, None, &[], &mut stack_matches);
         }
         let stacks: BTreeSet<_> = stack_matches.iter().map(|s| &s.family).collect();
         let services: BTreeSet<_> = endpoints
@@ -85,6 +94,7 @@ impl KnowledgeBase {
         &self,
         fp: &TcpIpObservation,
         port: Option<u16>,
+        declarations: &[ServicePlatform],
         matches: &mut Vec<StackMatch>,
     ) {
         if fp.transport != Transport::Syn
@@ -111,6 +121,8 @@ impl KnowledgeBase {
             return;
         }
         let has_timestamps = order.split(',').any(|t| t == "TS");
+        let previous = matches.len();
+        let mut window_variants = Vec::new();
         for &index in profiles {
             let profile = &self.db.stack_profiles[index];
             if profile
@@ -119,18 +131,37 @@ impl KnowledgeBase {
                 .is_none_or(|hops| hops > 24)
                 || fp.ttl_class.is_some_and(|class| class != profile.ttl_class)
                 || profile
-                    .window
-                    .is_some_and(|w| Some(u32::from(w)) != fp.window_size)
+                    .window_scale
+                    .is_some_and(|scale| Some(scale) != fp.window_scale)
                 || has_timestamps != fp.timestamps.unwrap_or(false)
             {
                 continue;
             }
-            matches.push(StackMatch {
+            let window_variant = profile
+                .window
+                .is_some_and(|w| Some(u32::from(w)) != fp.window_size);
+            let destination = if window_variant {
+                if declarations.is_empty() || profile.window_scale.is_none() {
+                    continue;
+                }
+                &mut window_variants
+            } else {
+                &mut *matches
+            };
+            destination.push(StackMatch {
+                window_variant,
                 port,
                 family: profile.family.clone(),
                 profile: profile.id.clone(),
                 source: profile.source.clone(),
             });
+        }
+        if matches.len() == previous
+            && let Some(candidate) = window_variants.first()
+            && window_variants.iter().all(|m| m.family == candidate.family)
+            && declarations.iter().all(|d| d.family == candidate.family)
+        {
+            matches.extend(window_variants);
         }
     }
 }

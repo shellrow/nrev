@@ -82,6 +82,8 @@ pub struct StackProfile {
     pub order: String,
     pub ttl_class: u8,
     pub window: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_scale: Option<u8>,
     pub source: String,
 }
 
@@ -109,6 +111,7 @@ pub fn compile_platforms(db: &Catalog) -> Result<Vec<Regex>> {
                 && db.provenance.contains_key(&r.source)
                 && matches!(r.ttl_class, 64 | 128 | 255)
                 && r.window != Some(0)
+                && r.window_scale.is_none_or(|scale| scale <= 14)
                 && (3..=20).contains(&options.len())
                 && ["MSS", "SACK", "WS"].iter().all(|k| options.contains(k))
                 && options
