@@ -44,7 +44,22 @@ use crate::{
     model::{HostDiscoveryMethod, HostObservation, TlsObservation, Transport},
 };
 
-const SYN_SOURCE_PORT: u16 = 44322;
+// Let the kernel choose a local TCP port and hold it for the capture lifetime.
+fn reserve_syn_source(address: IpAddr) -> std::io::Result<(TcpSocket, u16)> {
+    let (socket, wildcard) = match address {
+        IpAddr::V4(_) => (
+            TcpSocket::new_v4()?,
+            IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+        ),
+        IpAddr::V6(_) => (
+            TcpSocket::new_v6()?,
+            IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED),
+        ),
+    };
+    socket.bind(SocketAddr::new(wildcard, 0))?;
+    let port = socket.local_addr()?.port();
+    Ok((socket, port))
+}
 
 fn datalink_config(timeout_window: Duration) -> nex::datalink::Config {
     nex::datalink::Config::default()
@@ -631,6 +646,7 @@ async fn syn_probe(
     timeout_window: Duration,
     interface_name: Option<&str>,
 ) -> std::io::Result<SynAckObservation> {
+    let (_reservation, source_port) = reserve_syn_source(address)?;
     let sequence = rand::random::<u32>();
     let interface = resolve_interface(interface_name)?;
     let config = datalink_config(timeout_window);
@@ -653,7 +669,7 @@ async fn syn_probe(
     options
         .dst_ips
         .extend(crate::interface::get_interface_local_ips(&interface));
-    options.dst_ports.insert(SYN_SOURCE_PORT);
+    options.dst_ports.insert(source_port);
     options.ip_protocols.insert(IpNextProtocol::Tcp);
 
     let (ready_tx, ready_rx) = oneshot::channel();
@@ -663,7 +679,7 @@ async fn syn_probe(
 
     let _ = ready_rx.await;
     let dst_mac = crate::neighbor::destination_mac(&interface, address, timeout_window).await?;
-    let packet = build_tcp_syn_packet(&interface, address, port, dst_mac, sequence)?;
+    let packet = build_tcp_syn_packet(&interface, address, port, dst_mac, source_port, sequence)?;
     crate::capture::send_packet(&mut *tx, &interface, &packet)
         .await
         .map_err(std::io::Error::other)?;
@@ -673,8 +689,12 @@ async fn syn_probe(
     let frames = capture_task
         .await
         .map_err(|err| std::io::Error::other(err.to_string()))??;
-    parse_syn_frames(address, port, SYN_SOURCE_PORT, sequence, frames)
+    parse_syn_frames(address, port, source_port, sequence, frames)
 }
+
+// A SYN batch can produce a burst of outgoing frames, SYN/ACKs and resets
+// before the capture task runs. BPF and Npcap use this size for capture buffering.
+const SYN_BATCH_READ_BUFFER: usize = 256 * 1024;
 
 pub async fn syn_scan_target(
     address: IpAddr,
@@ -682,9 +702,10 @@ pub async fn syn_scan_target(
     timeout_window: Duration,
     interface_name: Option<&str>,
 ) -> std::io::Result<BTreeMap<u16, SynPortStatus>> {
+    let (_reservation, source_port) = reserve_syn_source(address)?;
     let sequence = rand::random::<u32>();
     let interface = resolve_interface(interface_name)?;
-    let config = datalink_config(timeout_window);
+    let config = datalink_config(timeout_window).with_read_buffer_size(SYN_BATCH_READ_BUFFER);
     let nex_interface = NexInterface::from(interface.clone());
 
     let AsyncChannel::Ethernet(mut tx, mut rx) =
@@ -704,7 +725,7 @@ pub async fn syn_scan_target(
     options
         .dst_ips
         .extend(crate::interface::get_interface_local_ips(&interface));
-    options.dst_ports.insert(SYN_SOURCE_PORT);
+    options.dst_ports.insert(source_port);
     options.ip_protocols.insert(IpNextProtocol::Tcp);
 
     let (ready_tx, ready_rx) = oneshot::channel();
@@ -715,7 +736,8 @@ pub async fn syn_scan_target(
     let _ = ready_rx.await;
     let dst_mac = crate::neighbor::destination_mac(&interface, address, timeout_window).await?;
     for port in ports {
-        let packet = build_tcp_syn_packet(&interface, address, *port, dst_mac, sequence)?;
+        let packet =
+            build_tcp_syn_packet(&interface, address, *port, dst_mac, source_port, sequence)?;
         crate::capture::send_packet(&mut *tx, &interface, &packet)
             .await
             .map_err(std::io::Error::other)?;
@@ -729,12 +751,13 @@ pub async fn syn_scan_target(
     Ok(parse_syn_scan_frames(
         address,
         ports,
-        SYN_SOURCE_PORT,
+        source_port,
         sequence,
         frames,
     ))
 }
 
+/// Hosts whose next-hop address could not be resolved have no port observations.
 pub async fn syn_scan_targets(
     targets: &[(IpAddr, Vec<u16>)],
     timeout_window: Duration,
@@ -744,6 +767,7 @@ pub async fn syn_scan_targets(
         return Ok(BTreeMap::new());
     }
 
+    let (_reservation, source_port) = reserve_syn_source(targets[0].0)?;
     let sequence = rand::random::<u32>();
     let interface = resolve_interface(interface_name)?;
     let destination_macs = crate::neighbor::destination_macs(
@@ -755,7 +779,7 @@ pub async fn syn_scan_targets(
         timeout_window,
     )
     .await?;
-    let config = datalink_config(timeout_window);
+    let config = datalink_config(timeout_window).with_read_buffer_size(SYN_BATCH_READ_BUFFER);
     let nex_interface = NexInterface::from(interface.clone());
 
     let AsyncChannel::Ethernet(mut tx, mut rx) =
@@ -779,7 +803,7 @@ pub async fn syn_scan_targets(
     options
         .dst_ips
         .extend(crate::interface::get_interface_local_ips(&interface));
-    options.dst_ports.insert(SYN_SOURCE_PORT);
+    options.dst_ports.insert(source_port);
     options.ip_protocols.insert(IpNextProtocol::Tcp);
 
     let (ready_tx, ready_rx) = oneshot::channel();
@@ -793,7 +817,8 @@ pub async fn syn_scan_targets(
             continue;
         };
         for port in ports {
-            let packet = build_tcp_syn_packet(&interface, *address, *port, dst_mac, sequence)?;
+            let packet =
+                build_tcp_syn_packet(&interface, *address, *port, dst_mac, source_port, sequence)?;
             crate::capture::send_packet(&mut *tx, &interface, &packet)
                 .await
                 .map_err(std::io::Error::other)?;
@@ -805,12 +830,9 @@ pub async fn syn_scan_targets(
     let frames = capture_task
         .await
         .map_err(|err| std::io::Error::other(err.to_string()))??;
-    Ok(parse_syn_scan_frames_multi(
-        targets,
-        SYN_SOURCE_PORT,
-        sequence,
-        frames,
-    ))
+    let mut results = parse_syn_scan_frames_multi(targets, source_port, sequence, frames);
+    results.retain(|address, _| destination_macs.contains_key(address));
+    Ok(results)
 }
 
 fn parse_syn_frames(
@@ -1043,6 +1065,7 @@ fn build_tcp_syn_packet(
     dst_ip: IpAddr,
     dst_port: u16,
     dst_mac: netdev::MacAddr,
+    source_port: u16,
     sequence: u32,
 ) -> std::io::Result<Vec<u8>> {
     let src_mac = interface.mac_addr.unwrap_or(netdev::MacAddr::zero());
@@ -1050,7 +1073,7 @@ fn build_tcp_syn_packet(
     let src_ip = source_ip_for(interface, dst_ip);
 
     let tcp_packet = TcpPacketBuilder::new(src_ip, dst_ip)
-        .source(SYN_SOURCE_PORT)
+        .source(source_port)
         .destination(dst_port)
         .sequence(sequence)
         .flags(TcpFlags::SYN)
@@ -1523,9 +1546,16 @@ mod tests {
         for address in ["192.0.2.2", "2001:db8::2"] {
             let address: IpAddr = address.parse().unwrap();
             let sequence = u32::MAX;
-            let packet =
-                build_tcp_syn_packet(&interface, address, 80, netdev::MacAddr::zero(), sequence)
-                    .unwrap();
+            let source_port = 50123;
+            let packet = build_tcp_syn_packet(
+                &interface,
+                address,
+                80,
+                netdev::MacAddr::zero(),
+                source_port,
+                sequence,
+            )
+            .unwrap();
             let sent = Frame::from_buf(&packet, Default::default()).unwrap();
             assert_eq!(
                 sent.transport
@@ -1537,6 +1567,16 @@ mod tests {
                     .sequence,
                 sequence
             );
+            assert_eq!(
+                sent.transport
+                    .as_ref()
+                    .unwrap()
+                    .tcp
+                    .as_ref()
+                    .unwrap()
+                    .source,
+                source_port
+            );
             let mut reply = sent;
             let ip = reply.ip.as_mut().unwrap();
             match address {
@@ -1545,25 +1585,21 @@ mod tests {
             }
             let tcp = reply.transport.as_mut().unwrap().tcp.as_mut().unwrap();
             tcp.source = 80;
-            tcp.destination = SYN_SOURCE_PORT;
+            tcp.destination = source_port;
             tcp.flags = TcpFlags::SYN | TcpFlags::ACK;
             tcp.acknowledgement = sequence.wrapping_add(1);
             assert!(
-                parse_syn_frames(address, 80, SYN_SOURCE_PORT, sequence, vec![reply.clone()])
-                    .is_ok()
+                parse_syn_frames(address, 80, source_port, sequence, vec![reply.clone()]).is_ok()
             );
-            assert!(
-                parse_syn_frames(address, 80, SYN_SOURCE_PORT, 123, vec![reply.clone()]).is_err()
-            );
+            assert!(parse_syn_frames(address, 80, source_port, 123, vec![reply.clone()]).is_err());
             assert!(matches!(
-                parse_syn_scan_frames(address, &[80], SYN_SOURCE_PORT, 123, vec![reply.clone()])
-                    [&80],
+                parse_syn_scan_frames(address, &[80], source_port, 123, vec![reply.clone()])[&80],
                 SynPortStatus::Filtered
             ));
             assert!(matches!(
                 parse_syn_scan_frames_multi(
                     &[(address, vec![80])],
-                    SYN_SOURCE_PORT,
+                    source_port,
                     123,
                     vec![reply.clone()]
                 )[&address][&80],
@@ -1578,13 +1614,8 @@ mod tests {
                 .unwrap()
                 .flags = TcpFlags::RST | TcpFlags::ACK;
             assert!(matches!(
-                parse_syn_scan_frames(
-                    address,
-                    &[80],
-                    SYN_SOURCE_PORT,
-                    sequence,
-                    vec![reply.clone()]
-                )[&80],
+                parse_syn_scan_frames(address, &[80], source_port, sequence, vec![reply.clone()])
+                    [&80],
                 SynPortStatus::Closed(_)
             ));
             reply
@@ -1596,7 +1627,7 @@ mod tests {
                 .unwrap()
                 .flags = TcpFlags::RST;
             assert!(matches!(
-                parse_syn_scan_frames(address, &[80], SYN_SOURCE_PORT, sequence, vec![reply])[&80],
+                parse_syn_scan_frames(address, &[80], source_port, sequence, vec![reply])[&80],
                 SynPortStatus::Filtered
             ));
         }

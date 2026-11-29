@@ -1242,7 +1242,20 @@ async fn scan_syn_transport_phase(
                                     errors: Vec::new(),
                                 }
                             }
-                            Some(SynPortStatus::Filtered) | None => EndpointResult {
+                            None => EndpointResult {
+                                port,
+                                transport: Transport::Syn,
+                                state: EndpointState::Unreachable,
+                                latency: std::time::Duration::default(),
+                                observations: Vec::new(),
+                                fingerprint: None,
+                                fingerprint_matches: Vec::new(),
+                                errors: vec![
+                                    "Next-hop address resolution timed out before the SYN was sent"
+                                        .into(),
+                                ],
+                            },
+                            Some(SynPortStatus::Filtered) => EndpointResult {
                                 port,
                                 transport: Transport::Syn,
                                 state: EndpointState::Filtered,
